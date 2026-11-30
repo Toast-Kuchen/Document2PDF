@@ -1,0 +1,12 @@
+{
+  "name": "document-scanner-pwa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline-Dokumentenscanner als PWA – ohne Abhängigkeiten, ohne Build-Schritt",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "start": "node server.mjs 8080",
+    "check": "node --check app.js && node --check vision.js && node --check pdf.js && node --check sw.js"
+  }
+}

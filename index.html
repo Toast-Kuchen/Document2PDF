@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; connect-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'self'">
+<title>Dokumentenscanner</title>
+<meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171f" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Scanner">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <button id="back" class="icon" aria-label="Zurück" hidden>‹</button>
+  <h1 id="title">Scanner</h1>
+  <span id="status" data-ok="no">Prüfe Offline-Status …</span>
+</header>
+<main>
+  <section id="v-home">
+    <div class="actions">
+      <button id="h-scan" class="primary big"><span class="glyph scan"></span>Dokument scannen</button>
+      <button id="h-import" class="big"><span class="glyph img"></span>Bilder importieren und als PDF speichern</button>
+    </div>
+    <h2>Gespeicherte Scans</h2>
+    <ul id="docs"></ul>
+    <p id="no-docs" class="muted">Noch keine Scans. Tippe auf „Dokument scannen“, um zu beginnen.</p>
+    <p class="privacy">Deine Dokumente bleiben auf diesem Gerät. Die App verarbeitet und speichert alles lokal, überträgt nichts an Server und kommt ohne Konto, Tracking und Werbung aus.</p>
+  </section>
+
+  <section id="v-cam" class="dark" hidden>
+    <div class="stage"><video id="video" playsinline muted autoplay></video><canvas id="overlay"></canvas><div id="c-flash"></div>
+      <p id="c-err" hidden></p></div>
+    <div class="bar">
+      <button id="c-gal">Fotos</button>
+      <button id="c-shot" class="shutter" aria-label="Foto aufnehmen"></button>
+      <button id="c-done">Fertig (0)</button>
+    </div>
+    <button id="c-sys" class="link">Systemkamera verwenden</button>
+  </section>
+
+  <section id="v-crop" class="dark" hidden>
+    <canvas id="crop"></canvas>
+    <div class="bar">
+      <button id="k-auto">Automatisch</button>
+      <button id="k-full">Ganzes Bild</button>
+      <button id="k-ok" class="primary">Übernehmen</button>
+    </div>
+  </section>
+
+  <section id="v-doc" hidden>
+    <label class="field">Dateiname<input id="d-name" autocomplete="off" enterkeyhint="done"></label>
+    <div id="pages"></div>
+    <p id="d-empty" class="muted">Dieses Dokument hat noch keine Seiten.</p>
+    <div class="row">
+      <button id="d-scan">Seite scannen</button>
+      <button id="d-import">Bilder hinzufügen</button>
+    </div>
+    <label class="field">Qualität
+      <select id="d-q"><option value="hi">Hoch (300 dpi, größere Datei)</option><option value="lo">Kompakt (200 dpi, kleinere Datei)</option></select>
+    </label>
+    <button id="d-pdf" class="primary big">PDF erstellen</button>
+  </section>
+
+  <section id="v-page" hidden>
+    <p id="p-info" class="muted"></p>
+    <div class="preview"><img id="p-img" alt="Vorschau"><p id="p-wait">Wird berechnet …</p></div>
+    <div id="filters" class="seg" role="group" aria-label="Darstellung">
+      <button data-f="color">Original</button><button data-f="auto">Kontrast</button><button data-f="gray">Graustufen</button><button data-f="bw">Schwarz-Weiß</button>
+    </div>
+    <div class="row">
+      <button id="p-left">‹ Früher</button><button id="p-rot">Drehen</button><button id="p-right">Später ›</button>
+    </div>
+    <div class="row">
+      <button id="p-crop">Zuschneiden</button><button id="p-del" class="danger">Seite entfernen</button>
+    </div>
+  </section>
+</main>
+
+<input type="file" id="file" accept="image/*,.heic,.heif" multiple hidden>
+<input type="file" id="file-cam" accept="image/*" capture="environment" hidden>
+<div id="busy" hidden><div class="spin"></div><p></p></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="share">
+  <h2>PDF ist fertig</h2>
+  <p id="s-info" class="muted"></p>
+  <button id="s-share" class="primary big">Teilen oder in „Dateien“ sichern</button>
+  <button id="s-dl" class="big">PDF öffnen</button>
+  <p class="muted small">Tipp: Nach „PDF öffnen“ über das Teilen-Symbol „In Dateien sichern“ wählen.</p>
+  <button id="s-close" class="link">Schließen</button>
+</dialog>
+</body>
+</html>
