@@ -297,25 +297,48 @@ $('#s-share').onclick = async () => {
   catch (e) { if (e.name !== 'AbortError') toast('Teilen nicht möglich – nutze „Öffnen“.'); }
 };
 $('#s-dl').onclick = () => {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(lastPdf); a.download = lastPdf.name;
-  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  const u = URL.createObjectURL(lastPdf);
+  // synchron im Klick öffnen, sonst blockiert Safari den neuen Tab
+  if (!window.open(u, '_blank')) {
+    const a = Object.assign(document.createElement('a'), { href: u, target: '_blank' });
+    document.body.append(a); a.click(); a.remove();
+  }
+  setTimeout(() => URL.revokeObjectURL(u), 300000);
 };
 $('#s-close').onclick = () => $('#share').close();
 
-/* ---------- Offline-Status ---------- */
+/* ---------- Offline-Status ----------
+   Die App-Dateien (≈60 KB) werden einmal im Browser-Speicher abgelegt. Beim Start prüft die App nur,
+   ob sie noch da sind – iOS kann Website-Speicher löschen (z. B. Privatmodus, Speichermangel, lange Nichtnutzung). */
+const APP_FILES = ['./', 'index.html', 'manifest.json', 'app.css', 'app.js', 'vision.js', 'pdf.js', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 let swInfo = 'Der Offline-Speicher wird noch geprüft.';
 function status(t, ok, info) { const s = $('#status'); s.textContent = t; s.dataset.ok = ok; if (info) swInfo = info; }
-$('#status').onclick = () => alert(swInfo);
-if ('serviceWorker' in navigator && isSecureContext) {
-  let tries = 0;
-  const ask = async () => { const r = await navigator.serviceWorker.ready; (navigator.serviceWorker.controller || r.active)?.postMessage('status'); };
-  navigator.serviceWorker.addEventListener('message', e => {
-    if (e.data?.ready) status('Offline bereit', 'yes', 'Alle App-Dateien sind auf diesem Gerät gespeichert. Die App startet und arbeitet auch ohne Internet.');
-    else if (++tries < 8) { status('Offline: lädt …', 'no', 'Die App-Dateien werden gerade für den Offline-Betrieb gespeichert. Das dauert normalerweise nur Sekunden. Scannen und PDF-Erstellung funktionieren davon unabhängig.'); setTimeout(ask, 1500); }
-    else status('Offline unvollständig', 'no', 'Diese Dateien konnten nicht gespeichert werden: ' + (e.data?.miss || []).join(', ') + '. Prüfe, ob sie auf dem Server liegen, und lade die Seite neu. Scannen und PDF funktionieren trotzdem, solange du online bist.');
-  });
-  navigator.serviceWorker.register('./sw.js').then(r => { r.update().catch(() => {}); ask(); })
-    .catch(e => status('Offline nicht verfügbar', 'no', 'Der Service Worker konnte nicht starten: ' + e.message));
-} else status('Offline nicht verfügbar', 'no', 'Offline-Betrieb braucht HTTPS. Öffne die App über eine https://-Adresse.');
+$('#status').onclick = async () => { if ($('#status').dataset.ok !== 'yes' && confirm(swInfo + '\n\nJetzt erneut versuchen?')) checkOffline(true); else if ($('#status').dataset.ok === 'yes') alert(swInfo); };
+async function missingFiles() {
+  const miss = [];
+  for (const f of APP_FILES) if (!(await caches.match(new URL(f, location.href).href, { ignoreSearch: true }))) miss.push(f === './' ? 'Startseite' : f);
+  return miss;
+}
+async function checkOffline(force) {
+  const reg = await navigator.serviceWorker.ready;
+  let miss = await missingFiles();
+  if (miss.length || force) {
+    if (!navigator.onLine) return status('Offline nicht gesichert', 'no', 'Die App-Dateien sind auf diesem Gerät nicht (mehr) gespeichert und es besteht keine Internetverbindung. Sobald du online bist, werden sie automatisch gesichert.');
+    status('Offline: sichere …', 'no', 'Die App-Dateien werden einmalig für den Offline-Betrieb gesichert.');
+    await new Promise(res => {
+      const ch = new MessageChannel(); ch.port1.onmessage = res; setTimeout(res, 15000);
+      reg.active?.postMessage('fill', [ch.port2]);
+    });
+    miss = await missingFiles();
+  }
+  const app = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (!miss.length) return status('Offline bereit', 'yes', 'Alle App-Dateien sind auf diesem Gerät gespeichert. Die App startet und arbeitet auch ohne Internet.' + (app ? '' : '\n\nFür dauerhaften Offline-Betrieb die App über Teilen › „Zum Home-Bildschirm“ installieren.'));
+  status('Offline nicht gesichert', 'no', 'Safari hat das Speichern der App-Dateien abgelehnt (' + miss.length + ' von ' + APP_FILES.length + ' fehlen). Häufigste Ursachen: privater Surfmodus, „Alle Cookies blockieren“ in den Safari-Einstellungen oder voller Gerätespeicher. Scannen und PDF funktionieren online trotzdem.');
+}
+if ('serviceWorker' in navigator && 'caches' in window && isSecureContext) {
+  navigator.storage?.persist?.().catch(() => {}); // bittet iOS, den Speicher nicht automatisch zu löschen
+  navigator.serviceWorker.register('./sw.js').then(() => checkOffline())
+    .catch(e => status('Offline nicht verfügbar', 'no', 'Der Offline-Dienst konnte nicht starten: ' + e.message));
+} else status('Offline nicht verfügbar', 'no', 'Offline-Betrieb braucht HTTPS und einen Browser mit Service-Worker-Unterstützung (Safari ab iOS 11.3, nicht im privaten Modus).');
 
 home();
