@@ -5,9 +5,9 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}
 body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overscroll-behavior:none}
 header{display:flex;align-items:center;gap:8px;padding:10px 16px;min-height:52px}
-h1{font-size:22px;letter-spacing:-.01em;margin:0;flex:1}
+h1{font-size:20px;letter-spacing:-.01em;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 h2{font-size:17px;margin:28px 0 8px}
-#status{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
+#status{flex:none;font-size:13px;padding:6px 0;cursor:pointer;color:var(--muted);display:flex;align-items:center;gap:6px}
 #status::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
 #status[data-ok=yes]::before{background:var(--ok)}
 main{flex:1;min-height:0;display:flex}

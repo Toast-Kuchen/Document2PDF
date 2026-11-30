@@ -55,7 +55,7 @@ Alle Dateien liegen bewusst auf einer Ebene, ohne Unterordner. Die App funktioni
 
 Im lokalen WLAN ohne Hosting: z. B. mit `mkcert` ein Zertifikat erstellen und dessen Root-Zertifikat auf dem iPhone als vertrauenswürdig installieren; einfacher ist meist GitHub Pages.
 
-**Updates:** Nach Änderungen in `sw.js` die Konstante `CACHE` erhöhen (`scanner-v2` …), sonst liefert der Cache die alte Version.
+**Updates:** Der Service Worker lädt online immer die aktuelle Version und nutzt den Speicher nur offline. Nach größeren Änderungen trotzdem die Konstante `CACHE` in `sw.js` erhöhen.
 
 ## Installation auf dem iPhone
 

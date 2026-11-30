@@ -16,8 +16,11 @@ const copyQ = q => q.map(a => [...a]);
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (el.hidden = true), 3500); }
 function busy(t) { $('#busy').hidden = !t; $('#busy p').textContent = t || ''; }
 async function load(blob) { const i = new Image(); i.src = URL.createObjectURL(blob); await i.decode(); return i; }
-const bitmap = async p => (p._img ||= await load(p.blob));
+const bitmap = async p => (p._img ||= await load(p.blob || new Blob([p.buf], { type: 'image/jpeg' })));
 function invalidate(p) { for (const k of ['thumb', 'prev']) if (p[k]) { URL.revokeObjectURL(p[k]); p[k] = null; } }
+
+window.addEventListener('error', e => toast('Fehler: ' + e.message));
+window.addEventListener('unhandledrejection', e => toast('Fehler: ' + (e.reason?.message || e.reason)));
 
 /* ---------- Speicher (IndexedDB, nur lokal) ---------- */
 const dbP = new Promise((res, rej) => {
@@ -25,20 +28,28 @@ const dbP = new Promise((res, rej) => {
   r.onupgradeneeded = () => r.result.createObjectStore('docs', { keyPath: 'id' });
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
 });
+const timeout = (ms, what) => new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' antwortet nicht')), ms));
 async function idb(mode, fn) {
-  const db = await dbP;
+  const db = await Promise.race([dbP, timeout(4000, 'Der lokale Speicher')]);
   return new Promise((res, rej) => {
     const t = db.transaction('docs', mode), req = fn(t.objectStore('docs'));
     t.oncomplete = () => res(req.result); t.onerror = () => rej(t.error);
   });
 }
-async function persist() {
-  if (!doc) return;
-  try {
-    await idb('readwrite', s => s.put({ id: doc.id, name: doc.name, updated: Date.now(),
-      pages: doc.pages.map(({ id, blob, w, h, quad, auto, filter, rot }) => ({ id, blob, w, h, quad, auto, filter, rot })) }));
-  } catch (e) { toast('Speichern fehlgeschlagen: ' + e.message); }
+// Speichert im Hintergrund – die Oberfläche wartet nie darauf.
+let saving = Promise.resolve(), saveWarned = false;
+function persist() {
+  if (!doc) return saving;
+  const d = doc;
+  saving = saving.then(async () => {
+    const pages = [];
+    for (const { id, blob, buf, w, h, quad, auto, filter, rot } of d.pages)
+      pages.push({ id, buf: buf || (await blob.arrayBuffer()), w, h, quad, auto, filter, rot });
+    await Promise.race([idb('readwrite', s => s.put({ id: d.id, name: d.name, updated: Date.now(), pages })), timeout(15000, 'Der lokale Speicher')]);
+  }).catch(e => { if (!saveWarned) { saveWarned = true; toast('Lokales Speichern nicht möglich (' + e.message + '). Scans gehen beim Schließen verloren – PDF trotzdem erstellbar.'); } });
+  return saving;
 }
+const fromDb = p => ({ ...p, blob: p.blob || new Blob([p.buf], { type: 'image/jpeg' }) });
 function newDoc() {
   const d = new Date();
   doc = { id: uid(), name: `Scan ${d.toLocaleDateString('de-DE')} ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`, pages: [] };
@@ -105,7 +116,7 @@ async function home() {
     li.innerHTML = '<button class="open"><b></b><small></small></button><button class="del" aria-label="Scan löschen">✕</button>';
     li.querySelector('b').textContent = d.name;
     li.querySelector('small').textContent = `${d.pages.length} ${d.pages.length === 1 ? 'Seite' : 'Seiten'}, ${new Date(d.updated).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}`;
-    li.querySelector('.open').onclick = () => { doc = { ...d, pages: d.pages.map(p => ({ ...p })) }; openDoc(); };
+    li.querySelector('.open').onclick = () => { doc = { ...d, pages: d.pages.map(fromDb) }; openDoc(); };
     li.querySelector('.del').onclick = async () => {
       if (!confirm(`„${d.name}“ endgültig löschen?`)) return;
       await idb('readwrite', s => s.delete(d.id)); if (doc?.id === d.id) doc = null; home();
@@ -130,7 +141,7 @@ async function onFiles(files) {
     } catch (e) { toast(e.message); }
   }
   busy();
-  if (scan) { ret = view === 'cam' ? 'cam' : 'doc'; nextCrop(); } else { await persist(); openDoc(); }
+  if (scan) { ret = view === 'cam' && stream ? 'cam' : 'doc'; nextCrop(); } else { persist(); openDoc(); }
 }
 $('#file').onchange = e => onFiles(e.target.files);
 $('#file-cam').onchange = e => onFiles(e.target.files);
@@ -218,8 +229,10 @@ $('#k-full').onclick = () => { pending.page.quad = full(pending.page); drawCrop(
 $('#k-ok').onclick = async () => {
   const p = pending.page;
   if (!isConvex(p.quad)) return toast('Die Ecken bilden kein gültiges Viereck. Bitte korrigieren.');
-  invalidate(p); if (pending.isNew) doc.pages.push(p);
-  pending = null; await persist(); nextCrop();
+  const isNew = pending.isNew; invalidate(p); if (isNew) doc.pages.push(p);
+  pending = null; persist();
+  toast(isNew ? `Seite ${doc.pages.length} übernommen` : 'Zuschnitt übernommen');
+  nextCrop();
 };
 window.addEventListener('resize', () => view === 'crop' && drawCrop());
 
@@ -247,7 +260,7 @@ async function openPage(i) {
   $('#p-img').src = ''; $('#p-wait').hidden = false;
   const u = await url(p, 'prev', 1400); if (view === 'page' && curPage === i) { $('#p-img').src = u; $('#p-wait').hidden = true; }
 }
-async function changed(p) { invalidate(p); await persist(); openPage(curPage); }
+function changed(p) { invalidate(p); persist(); openPage(curPage); }
 document.querySelectorAll('#filters button').forEach(b => (b.onclick = () => { const p = doc.pages[curPage]; p.filter = b.dataset.f; changed(p); }));
 $('#p-rot').onclick = () => { const p = doc.pages[curPage]; p.rot = (p.rot + 90) % 360; changed(p); };
 $('#p-crop').onclick = () => { const p = doc.pages[curPage]; ret = 'page'; pending = { page: p, isNew: false, orig: copyQ(p.quad) }; show('crop'); requestAnimationFrame(drawCrop); };
@@ -256,7 +269,7 @@ $('#p-left').onclick = () => move(-1);
 $('#p-right').onclick = () => move(1);
 $('#p-del').onclick = async () => {
   if (!confirm('Diese Seite entfernen?')) return;
-  invalidate(doc.pages[curPage]); doc.pages.splice(curPage, 1); await persist(); openDoc();
+  invalidate(doc.pages[curPage]); doc.pages.splice(curPage, 1); persist(); openDoc();
 };
 
 /* ---------- PDF ---------- */
@@ -290,14 +303,19 @@ $('#s-dl').onclick = () => {
 $('#s-close').onclick = () => $('#share').close();
 
 /* ---------- Offline-Status ---------- */
-function status(t, ok) { const s = $('#status'); s.textContent = t; s.dataset.ok = ok; }
+let swInfo = 'Der Offline-Speicher wird noch geprüft.';
+function status(t, ok, info) { const s = $('#status'); s.textContent = t; s.dataset.ok = ok; if (info) swInfo = info; }
+$('#status').onclick = () => alert(swInfo);
 if ('serviceWorker' in navigator && isSecureContext) {
+  let tries = 0;
+  const ask = async () => { const r = await navigator.serviceWorker.ready; (navigator.serviceWorker.controller || r.active)?.postMessage('status'); };
   navigator.serviceWorker.addEventListener('message', e => {
-    if (e.data?.ready) status('Offline bereit', 'yes');
-    else { status('Offline wird vorbereitet …', 'no'); setTimeout(ask, 2000); }
+    if (e.data?.ready) status('Offline bereit', 'yes', 'Alle App-Dateien sind auf diesem Gerät gespeichert. Die App startet und arbeitet auch ohne Internet.');
+    else if (++tries < 8) { status('Offline: lädt …', 'no', 'Die App-Dateien werden gerade für den Offline-Betrieb gespeichert. Das dauert normalerweise nur Sekunden. Scannen und PDF-Erstellung funktionieren davon unabhängig.'); setTimeout(ask, 1500); }
+    else status('Offline unvollständig', 'no', 'Diese Dateien konnten nicht gespeichert werden: ' + (e.data?.miss || []).join(', ') + '. Prüfe, ob sie auf dem Server liegen, und lade die Seite neu. Scannen und PDF funktionieren trotzdem, solange du online bist.');
   });
-  const ask = async () => (await navigator.serviceWorker.ready).active?.postMessage('status');
-  navigator.serviceWorker.register('./sw.js').then(ask).catch(e => status('Offline nicht verfügbar', 'no', console.warn(e)));
-} else status('Offline nicht verfügbar (HTTPS nötig)', 'no');
+  navigator.serviceWorker.register('./sw.js').then(r => { r.update().catch(() => {}); ask(); })
+    .catch(e => status('Offline nicht verfügbar', 'no', 'Der Service Worker konnte nicht starten: ' + e.message));
+} else status('Offline nicht verfügbar', 'no', 'Offline-Betrieb braucht HTTPS. Öffne die App über eine https://-Adresse.');
 
 home();
